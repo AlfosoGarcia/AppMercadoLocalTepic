@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MercadoLocal.API.Data;
@@ -7,16 +9,19 @@ namespace MercadoLocal.API.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [Authorize] // Ningún endpoint de pedidos responde sin token JWT válido
     public class PedidosController : ControllerBase
     {
         private readonly ApplicationDbContext _context;
+        private readonly ILogger<PedidosController> _logger;
 
-        public PedidosController(ApplicationDbContext context)
+        public PedidosController(ApplicationDbContext context, ILogger<PedidosController> logger)
         {
             _context = context;
+            _logger = logger;
         }
 
-        // GET: api/pedidos?clienteId=1&comercianteId=2&repartidorId=3
+        // GET: api/pedidos
         [HttpGet]
         public async Task<IActionResult> GetPedidos(
             [FromQuery] int? clienteId,
@@ -82,7 +87,8 @@ namespace MercadoLocal.API.Controllers
             return Ok(resultado);
         }
 
-        // POST: api/pedidos
+        // POST: api/pedidos (solo rol Cliente autenticado)
+        [Authorize(Roles = "Cliente")]
         [HttpPost]
         public async Task<IActionResult> CrearPedido([FromBody] CrearPedidoDto dto)
         {
@@ -137,6 +143,10 @@ namespace MercadoLocal.API.Controllers
             _context.Pedidos.Add(pedido);
             await _context.SaveChangesAsync();
 
+            _logger.LogInformation(
+                "AUDITORÍA PEDIDOS: PedidoID={PedidoId} creado por ClienteID={ClienteId}, Total=${Total}",
+                pedido.Id, pedido.ClienteId, pedido.Total);
+
             return Ok(new
             {
                 mensaje = "Pedido registrado correctamente",
@@ -144,7 +154,8 @@ namespace MercadoLocal.API.Controllers
             });
         }
 
-        // PUT: api/pedidos/5/estado
+        // PUT: api/pedidos/5/estado (solo Comerciante o Repartidor autenticados)
+        [Authorize(Roles = "Comerciante,Repartidor")]
         [HttpPut("{id}/estado")]
         public async Task<IActionResult> ActualizarEstado(int id, [FromBody] ActualizarEstadoPedidoDto dto)
         {
@@ -154,10 +165,16 @@ namespace MercadoLocal.API.Controllers
                 return NotFound("Pedido no encontrado.");
             }
 
+            var rolActor = User.FindFirstValue(ClaimTypes.Role);
+            var idActor = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
             if (dto.RepartidorId.HasValue)
             {
                 if (pedido.RepartidorId.HasValue && pedido.RepartidorId != dto.RepartidorId)
                 {
+                    _logger.LogWarning(
+                        "AUDITORÍA SEGURIDAD: Intento de tomar PedidoID={PedidoId} ya asignado por ActorID={ActorId}",
+                        id, idActor);
                     return BadRequest("Este pedido ya fue tomado por otro repartidor.");
                 }
                 pedido.RepartidorId = dto.RepartidorId;
@@ -170,6 +187,10 @@ namespace MercadoLocal.API.Controllers
             }
 
             await _context.SaveChangesAsync();
+
+            _logger.LogInformation(
+                "AUDITORÍA PEDIDOS: PedidoID={PedidoId} cambió a estado '{Estado}' por Rol={Rol}, ActorID={ActorId}",
+                pedido.Id, pedido.Estado, rolActor, idActor);
 
             return Ok(new
             {

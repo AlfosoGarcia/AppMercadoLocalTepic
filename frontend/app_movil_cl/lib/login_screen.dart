@@ -71,7 +71,12 @@ class _LoginScreenState extends State<LoginScreen> {
         final String rol = data['rol'] ?? 'Cliente';
         final String nombre = data['nombre'] ?? '';
 
-        SesionActual.iniciar(id: id, nombreUsuario: nombre, rolUsuario: rol);
+        SesionActual.iniciar(
+          id: id,
+          nombreUsuario: nombre,
+          rolUsuario: rol,
+          jwtToken: data['token'],
+        );
 
         if (mounted) {
           _redirigirPorRol(rol, nombre);
@@ -258,7 +263,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               },
                         icon: const Icon(Icons.bolt, size: 18),
                         label: const Text(
-                          'Acceso rápido general (Modo Demo)',
+                          'Acceso rápido general (Sin Token)',
                           style: TextStyle(fontSize: 13),
                         ),
                       ),

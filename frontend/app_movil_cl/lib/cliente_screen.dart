@@ -46,7 +46,10 @@ class _ClienteScreenState extends State<ClienteScreen>
     });
 
     try {
-      final response = await http.get(Uri.parse('$baseUrl/productos'));
+      final response = await http.get(
+        Uri.parse('$baseUrl/productos'),
+        headers: SesionActual.headersAuth,
+      );
 
       if (response.statusCode == 200) {
         setState(() {
@@ -77,11 +80,20 @@ class _ClienteScreenState extends State<ClienteScreen>
       final String queryParam = SesionActual.usuarioId != null
           ? '?clienteId=${SesionActual.usuarioId}'
           : '';
-      final response = await http.get(Uri.parse('$baseUrl/pedidos$queryParam'));
+      final response = await http.get(
+        Uri.parse('$baseUrl/pedidos$queryParam'),
+        headers: SesionActual.headersAuth,
+      );
 
       if (response.statusCode == 200) {
         setState(() {
           misPedidos = json.decode(response.body);
+          cargandoPedidos = false;
+        });
+      } else if (response.statusCode == 401 || response.statusCode == 403) {
+        setState(() {
+          errorPedidos =
+              'Acceso denegado (${response.statusCode}): Token JWT inválido o sin permisos.';
           cargandoPedidos = false;
         });
       } else {
@@ -202,7 +214,7 @@ class _ClienteScreenState extends State<ClienteScreen>
               try {
                 final response = await http.post(
                   Uri.parse('$baseUrl/pedidos'),
-                  headers: {'Content-Type': 'application/json'},
+                  headers: SesionActual.headersAuth,
                   body: json.encode(payload),
                 );
 
@@ -233,6 +245,13 @@ class _ClienteScreenState extends State<ClienteScreen>
                       ),
                     );
                   }
+                } else if (response.statusCode == 401 ||
+                    response.statusCode == 403) {
+                  setModalState(() {
+                    enviandoPedido = false;
+                    errorEnvio =
+                        'No autorizado (${response.statusCode}): Inicia sesión con una cuenta Cliente.';
+                  });
                 } else {
                   setModalState(() {
                     enviandoPedido = false;
@@ -630,7 +649,6 @@ class _ClienteScreenState extends State<ClienteScreen>
       );
     }
 
-    // Agrupar productos por tienda
     final Map<String, Map<String, dynamic>> tiendasMap = {};
     for (final prod in productos) {
       final String nombreTienda =
@@ -742,16 +760,23 @@ class _ClienteScreenState extends State<ClienteScreen>
 
     if (errorPedidos != null) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(errorPedidos!, style: const TextStyle(color: Colors.red)),
-            const SizedBox(height: 12),
-            ElevatedButton(
-              onPressed: obtenerMisPedidos,
-              child: const Text('Reintentar'),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                errorPedidos!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.red),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: obtenerMisPedidos,
+                child: const Text('Reintentar'),
+              ),
+            ],
+          ),
         ),
       );
     }

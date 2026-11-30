@@ -242,3 +242,12 @@ D:\AppSoftware\backend\MercadoLocal.API\obj\Debug\net10.0\refint\MercadoLocal.AP
 D:\AppSoftware\backend\MercadoLocal.API\obj\Debug\net10.0\MercadoLocal.API.pdb
 D:\AppSoftware\backend\MercadoLocal.API\obj\Debug\net10.0\MercadoLocal.API.genruntimeconfig.cache
 D:\AppSoftware\backend\MercadoLocal.API\obj\Debug\net10.0\ref\MercadoLocal.API.dll
+D:\AppSoftware\backend\MercadoLocal.API\bin\Debug\net10.0\Microsoft.AspNetCore.Authentication.JwtBearer.dll
+D:\AppSoftware\backend\MercadoLocal.API\bin\Debug\net10.0\Microsoft.Bcl.Cryptography.dll
+D:\AppSoftware\backend\MercadoLocal.API\bin\Debug\net10.0\Microsoft.IdentityModel.Abstractions.dll
+D:\AppSoftware\backend\MercadoLocal.API\bin\Debug\net10.0\Microsoft.IdentityModel.JsonWebTokens.dll
+D:\AppSoftware\backend\MercadoLocal.API\bin\Debug\net10.0\Microsoft.IdentityModel.Logging.dll
+D:\AppSoftware\backend\MercadoLocal.API\bin\Debug\net10.0\Microsoft.IdentityModel.Protocols.dll
+D:\AppSoftware\backend\MercadoLocal.API\bin\Debug\net10.0\Microsoft.IdentityModel.Protocols.OpenIdConnect.dll
+D:\AppSoftware\backend\MercadoLocal.API\bin\Debug\net10.0\Microsoft.IdentityModel.Tokens.dll
+D:\AppSoftware\backend\MercadoLocal.API\bin\Debug\net10.0\System.IdentityModel.Tokens.Jwt.dll

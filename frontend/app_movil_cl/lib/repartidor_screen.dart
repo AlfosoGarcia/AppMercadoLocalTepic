@@ -13,96 +13,89 @@ class RepartidorScreen extends StatefulWidget {
 class _RepartidorScreenState extends State<RepartidorScreen> {
   static const String baseUrl = 'http://localhost:5002/api';
 
-  List<dynamic> pedidos = [];
+  List<dynamic> envios = [];
   bool cargando = true;
+  String? errorMensaje;
 
   @override
   void initState() {
     super.initState();
-    obtenerPedidos();
+    obtenerEnvios();
   }
 
-  Future<void> obtenerPedidos() async {
-    setState(() => cargando = true);
+  Future<void> obtenerEnvios() async {
+    setState(() {
+      cargando = true;
+      errorMensaje = null;
+    });
+
     try {
-      final String queryParam = SesionActual.usuarioId != null
+      final String query = SesionActual.usuarioId != null
           ? '?repartidorId=${SesionActual.usuarioId}'
           : '';
-      final response = await http.get(Uri.parse('$baseUrl/pedidos$queryParam'));
+      final response = await http.get(
+        Uri.parse('$baseUrl/pedidos$query'),
+        headers: SesionActual.headersAuth,
+      );
+
       if (response.statusCode == 200) {
-        final List<dynamic> todos = json.decode(response.body);
         setState(() {
-          pedidos = todos
-              .where((p) =>
-                  p['estado'] == 'Listo para envío' ||
-                  p['estado'] == 'Entregado y Pagado')
-              .toList();
+          envios = json.decode(response.body);
+          cargando = false;
+        });
+      } else if (response.statusCode == 401 || response.statusCode == 403) {
+        setState(() {
+          errorMensaje =
+              'Acceso denegado (${response.statusCode}): Inicia sesión con cuenta Repartidor.';
+          cargando = false;
+        });
+      } else {
+        setState(() {
+          errorMensaje = 'Error del servidor: ${response.statusCode}';
           cargando = false;
         });
       }
     } catch (e) {
-      setState(() => cargando = false);
+      setState(() {
+        errorMensaje = 'No se pudo conectar con la API en localhost:5002';
+        cargando = false;
+      });
     }
   }
 
-  Future<void> aceptarEnvio(int pedidoId) async {
+  Future<void> actualizarEnvio(int pedidoId, String nuevoEstado) async {
     try {
       final response = await http.put(
         Uri.parse('$baseUrl/pedidos/$pedidoId/estado'),
-        headers: {'Content-Type': 'application/json'},
+        headers: SesionActual.headersAuth,
         body: json.encode({
-          'estado': 'Listo para envío',
+          'estado': nuevoEstado,
           'repartidorId': SesionActual.usuarioId,
-          'repartidorNombre': SesionActual.nombre ?? 'Repartidor',
+          'repartidorNombre': SesionActual.nombre ?? 'Repartidor Local',
         }),
       );
 
       if (response.statusCode == 200) {
-        await obtenerPedidos();
+        await obtenerEnvios();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Asignaste el pedido #$pedidoId a tu ruta'),
+              content: Text(
+                nuevoEstado == 'Entregado y Pagado'
+                    ? 'Pedido #$pedidoId entregado y cobrado'
+                    : 'Pedido #$pedidoId asignado a tu ruta',
+              ),
               backgroundColor: Colors.teal.shade700,
             ),
           );
         }
       } else {
-        await obtenerPedidos();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(response.body.replaceAll('"', ''))),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Error al tomar el pedido')),
-        );
-      }
-    }
-  }
-
-  Future<void> marcarEntregadoYPagado(int pedidoId) async {
-    try {
-      final response = await http.put(
-        Uri.parse('$baseUrl/pedidos/$pedidoId/estado'),
-        headers: {'Content-Type': 'application/json'},
-        body: json.encode({
-          'estado': 'Entregado y Pagado',
-          'repartidorId': SesionActual.usuarioId,
-          'repartidorNombre': SesionActual.nombre ?? 'Repartidor',
-        }),
-      );
-
-      if (response.statusCode == 200) {
-        await obtenerPedidos();
+        final msg = response.body.replaceAll('"', '');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Pedido #$pedidoId entregado y cobrado'),
-              backgroundColor: Colors.green.shade700,
+              content: Text('Aviso (${response.statusCode}): $msg'),
+              backgroundColor: Colors.red.shade700,
             ),
           );
         }
@@ -110,7 +103,7 @@ class _RepartidorScreenState extends State<RepartidorScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Error al confirmar entrega')),
+          const SnackBar(content: Text('Error de conexión con el servidor')),
         );
       }
     }
@@ -118,14 +111,12 @@ class _RepartidorScreenState extends State<RepartidorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final String titulo = SesionActual.nombre != null
-        ? 'Repartidor: ${SesionActual.nombre}'
-        : 'Panel Repartidor';
+    final String nombreRepartidor = SesionActual.nombre ?? 'Repartidor';
 
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          titulo,
+          'Ruta: $nombreRepartidor',
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         backgroundColor: Colors.teal.shade700,
@@ -133,7 +124,7 @@ class _RepartidorScreenState extends State<RepartidorScreen> {
         actions: [
           IconButton(
             tooltip: 'Actualizar envíos',
-            onPressed: obtenerPedidos,
+            onPressed: obtenerEnvios,
             icon: const Icon(Icons.refresh),
           ),
           IconButton(
@@ -148,119 +139,176 @@ class _RepartidorScreenState extends State<RepartidorScreen> {
       ),
       body: cargando
           ? const Center(child: CircularProgressIndicator())
-          : pedidos.isEmpty
-              ? const Center(
-                  child: Text(
-                    'No hay pedidos listos para envío en este momento',
-                    style: TextStyle(fontSize: 16, color: Colors.grey),
+          : errorMensaje != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          errorMensaje!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.red),
+                        ),
+                        const SizedBox(height: 12),
+                        ElevatedButton(
+                          onPressed: obtenerEnvios,
+                          child: const Text('Reintentar'),
+                        ),
+                      ],
+                    ),
                   ),
                 )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: pedidos.length,
-                  itemBuilder: (context, index) {
-                    final pedido = pedidos[index];
-                    final int id = pedido['id'];
-                    final String estado = pedido['estado'] ?? '';
-                    final int? repartidorAsignado = pedido['repartidorId'];
-                    final double total =
-                        (pedido['total'] as num?)?.toDouble() ?? 0.0;
-                    final List<dynamic> detalles = pedido['detalles'] ?? [];
-
-                    final bool esMio = SesionActual.usuarioId == null ||
-                        repartidorAsignado == SesionActual.usuarioId;
-                    final bool sinAsignar = repartidorAsignado == null;
-
-                    return Card(
-                      elevation: 2,
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Pedido #$id',
-                                  style: const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Chip(
-                                  label: Text(
-                                    estado == 'Entregado y Pagado'
-                                        ? 'Entregado'
-                                        : sinAsignar
-                                            ? 'Disponible'
-                                            : 'En tu ruta',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                  backgroundColor:
-                                      estado == 'Entregado y Pagado'
-                                          ? Colors.green.shade100
-                                          : sinAsignar
-                                              ? Colors.amber.shade100
-                                              : Colors.teal.shade100,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text('Cliente: ${pedido['clienteNombre']}'),
-                            Text(
-                              'Dirección: ${pedido['direccionEntrega']}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            Text('Teléfono: ${pedido['telefono']}'),
-                            const Divider(),
-                            ...detalles.map((d) => Text(
-                                  '• ${d['cantidad']} x ${d['nombreProducto']} (${d['nombreTienda'] ?? 'Tienda Local'})',
-                                )),
-                            const Divider(),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Cobrar: \$${total.toStringAsFixed(2)}',
-                                  style: const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.green,
-                                  ),
-                                ),
-                                if (estado == 'Listo para envío' &&
-                                    sinAsignar &&
-                                    SesionActual.usuarioId != null)
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: Colors.amber.shade800,
-                                      foregroundColor: Colors.white,
-                                    ),
-                                    onPressed: () => aceptarEnvio(id),
-                                    icon: const Icon(Icons.delivery_dining),
-                                    label: const Text('Tomar envío'),
-                                  )
-                                else if (estado == 'Listo para envío' && esMio)
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: Colors.teal.shade700,
-                                      foregroundColor: Colors.white,
-                                    ),
-                                    onPressed: () => marcarEntregadoYPagado(id),
-                                    icon: const Icon(Icons.payments_outlined),
-                                    label: const Text('Entregado y Pagado'),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
+              : envios.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.delivery_dining,
+                              size: 64, color: Colors.grey.shade400),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'No hay envíos listos para recoger por ahora',
+                            style: TextStyle(fontSize: 16, color: Colors.grey),
+                          ),
+                        ],
                       ),
-                    );
-                  },
-                ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: envios.length,
+                      itemBuilder: (context, index) {
+                        final pedido = envios[index];
+                        final int id = pedido['id'] ?? 0;
+                        final String cliente =
+                            pedido['clienteNombre'] ?? 'Cliente';
+                        final String direccion =
+                            pedido['direccionEntrega'] ?? '';
+                        final String telefono = pedido['telefono'] ?? '';
+                        final String estado = pedido['estado'] ?? '';
+                        final double total =
+                            (pedido['total'] as num?)?.toDouble() ?? 0.0;
+                        final int? repId = pedido['repartidorId'];
+                        final List<dynamic> detalles =
+                            pedido['detalles'] ?? [];
+
+                        final bool esDisponible =
+                            estado == 'Listo para envío' && repId == null;
+                        final bool esEnMiRuta =
+                            estado == 'Listo para envío' &&
+                                repId == SesionActual.usuarioId;
+
+                        String etiquetaEstado = 'Entregado';
+                        Color colorBadge = Colors.green.shade800;
+                        Color fondoBadge = Colors.green.shade100;
+
+                        if (esDisponible) {
+                          etiquetaEstado = 'Disponible';
+                          colorBadge = Colors.orange.shade900;
+                          fondoBadge = Colors.orange.shade100;
+                        } else if (esEnMiRuta) {
+                          etiquetaEstado = 'En tu ruta';
+                          colorBadge = Colors.blue.shade900;
+                          fondoBadge = Colors.blue.shade100;
+                        }
+
+                        return Card(
+                          elevation: 2,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Envío #$id',
+                                      style: const TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: fondoBadge,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        etiquetaEstado,
+                                        style: TextStyle(
+                                          color: colorBadge,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text('Cliente: $cliente'),
+                                Text('Dirección: $direccion'),
+                                Text('Teléfono: $telefono'),
+                                const Divider(),
+                                ...detalles.map((d) => Text(
+                                      '• ${d['cantidad']} x ${d['nombreProducto']} (${d['nombreTienda'] ?? 'Tienda'})',
+                                      style: const TextStyle(fontSize: 13),
+                                    )),
+                                const Divider(),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Cobrar: \$${total.toStringAsFixed(2)}',
+                                      style: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.green,
+                                      ),
+                                    ),
+                                    if (esDisponible)
+                                      ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.teal.shade700,
+                                          foregroundColor: Colors.white,
+                                        ),
+                                        onPressed: () => actualizarEnvio(
+                                            id, 'Listo para envío'),
+                                        icon: const Icon(Icons.two_wheeler),
+                                        label: const Text('Tomar envío'),
+                                      )
+                                    else if (esEnMiRuta)
+                                      ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor:
+                                              Colors.green.shade700,
+                                          foregroundColor: Colors.white,
+                                        ),
+                                        onPressed: () => actualizarEnvio(
+                                            id, 'Entregado y Pagado'),
+                                        icon: const Icon(Icons.payments),
+                                        label:
+                                            const Text('Entregado y Pagado'),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
     );
   }
 }

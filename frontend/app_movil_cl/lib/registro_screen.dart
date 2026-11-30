@@ -56,7 +56,12 @@ class _RegistroScreenState extends State<RegistroScreen> {
         final String rol = data['rol'] ?? rolSeleccionado;
         final String nombre = data['nombre'] ?? _nombreController.text.trim();
 
-        SesionActual.iniciar(id: id, nombreUsuario: nombre, rolUsuario: rol);
+        SesionActual.iniciar(
+          id: id,
+          nombreUsuario: nombre,
+          rolUsuario: rol,
+          jwtToken: data['token'],
+        );
 
         String rutaDestino = '/cliente';
         if (rol == 'Comerciante') {

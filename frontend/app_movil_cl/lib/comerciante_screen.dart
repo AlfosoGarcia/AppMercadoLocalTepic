@@ -16,18 +16,20 @@ class _ComercianteScreenState extends State<ComercianteScreen>
 
   late TabController _tabController;
 
-  List<dynamic> pedidos = [];
-  bool cargandoPedidos = true;
-
   List<dynamic> misProductos = [];
   bool cargandoProductos = true;
+  String? errorProductos;
+
+  List<dynamic> pedidosTienda = [];
+  bool cargandoPedidos = true;
+  String? errorPedidos;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
-    obtenerPedidos();
     obtenerMisProductos();
+    obtenerPedidosTienda();
   }
 
   @override
@@ -36,40 +38,77 @@ class _ComercianteScreenState extends State<ComercianteScreen>
     super.dispose();
   }
 
-  Future<void> obtenerPedidos() async {
-    setState(() => cargandoPedidos = true);
-    try {
-      final String queryParam = SesionActual.usuarioId != null
-          ? '?comercianteId=${SesionActual.usuarioId}'
-          : '';
-      final response = await http.get(Uri.parse('$baseUrl/pedidos$queryParam'));
-      if (response.statusCode == 200) {
-        setState(() {
-          pedidos = json.decode(response.body);
-          cargandoPedidos = false;
-        });
-      }
-    } catch (e) {
-      setState(() => cargandoPedidos = false);
-    }
-  }
-
   Future<void> obtenerMisProductos() async {
-    setState(() => cargandoProductos = true);
+    setState(() {
+      cargandoProductos = true;
+      errorProductos = null;
+    });
+
     try {
-      final String queryParam = SesionActual.usuarioId != null
+      final String query = SesionActual.usuarioId != null
           ? '?comercianteId=${SesionActual.usuarioId}'
           : '';
-      final response =
-          await http.get(Uri.parse('$baseUrl/productos$queryParam'));
+      final response = await http.get(
+        Uri.parse('$baseUrl/productos$query'),
+        headers: SesionActual.headersAuth,
+      );
+
       if (response.statusCode == 200) {
         setState(() {
           misProductos = json.decode(response.body);
           cargandoProductos = false;
         });
+      } else {
+        setState(() {
+          errorProductos = 'Error del servidor: ${response.statusCode}';
+          cargandoProductos = false;
+        });
       }
     } catch (e) {
-      setState(() => cargandoProductos = false);
+      setState(() {
+        errorProductos = 'No se pudo conectar con la API en localhost:5002';
+        cargandoProductos = false;
+      });
+    }
+  }
+
+  Future<void> obtenerPedidosTienda() async {
+    setState(() {
+      cargandoPedidos = true;
+      errorPedidos = null;
+    });
+
+    try {
+      final String query = SesionActual.usuarioId != null
+          ? '?comercianteId=${SesionActual.usuarioId}'
+          : '';
+      final response = await http.get(
+        Uri.parse('$baseUrl/pedidos$query'),
+        headers: SesionActual.headersAuth,
+      );
+
+      if (response.statusCode == 200) {
+        setState(() {
+          pedidosTienda = json.decode(response.body);
+          cargandoPedidos = false;
+        });
+      } else if (response.statusCode == 401 || response.statusCode == 403) {
+        setState(() {
+          errorPedidos =
+              'Acceso denegado (${response.statusCode}): Token JWT inválido o sin rol Comerciante.';
+          cargandoPedidos = false;
+        });
+      } else {
+        setState(() {
+          errorPedidos = 'Error del servidor: ${response.statusCode}';
+          cargandoPedidos = false;
+        });
+      }
+    } catch (e) {
+      setState(() {
+        errorPedidos = 'No se pudo conectar con la API en localhost:5002';
+        cargandoPedidos = false;
+      });
     }
   }
 
@@ -77,12 +116,12 @@ class _ComercianteScreenState extends State<ComercianteScreen>
     try {
       final response = await http.put(
         Uri.parse('$baseUrl/pedidos/$pedidoId/estado'),
-        headers: {'Content-Type': 'application/json'},
+        headers: SesionActual.headersAuth,
         body: json.encode({'estado': 'Listo para envío'}),
       );
 
       if (response.statusCode == 200) {
-        await obtenerPedidos();
+        await obtenerPedidosTienda();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -91,22 +130,38 @@ class _ComercianteScreenState extends State<ComercianteScreen>
             ),
           );
         }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('No autorizado o error (${response.statusCode})'),
+              backgroundColor: Colors.red.shade700,
+            ),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Error al actualizar pedido')),
+          const SnackBar(content: Text('Error de conexión con el servidor')),
         );
       }
     }
   }
 
-  void mostrarDialogoNuevoProducto() {
+  void abrirFormularioProducto({Map<String, dynamic>? productoEditar}) {
     final formKey = GlobalKey<FormState>();
-    final nombreController = TextEditingController();
-    final descController = TextEditingController();
-    final precioController = TextEditingController();
-    final stockController = TextEditingController(text: '10');
+    final nombreCtrl =
+        TextEditingController(text: productoEditar?['nombre'] ?? '');
+    final descCtrl =
+        TextEditingController(text: productoEditar?['descripcion'] ?? '');
+    final precioCtrl = TextEditingController(
+      text: productoEditar != null ? '${productoEditar['precio']}' : '',
+    );
+    final stockCtrl = TextEditingController(
+      text: productoEditar != null ? '${productoEditar['stock']}' : '',
+    );
+
     bool guardando = false;
 
     showDialog(
@@ -118,33 +173,58 @@ class _ComercianteScreenState extends State<ComercianteScreen>
               if (!formKey.currentState!.validate()) return;
               setDialogState(() => guardando = true);
 
+              final payload = {
+                'nombre': nombreCtrl.text.trim(),
+                'descripcion': descCtrl.text.trim(),
+                'precio': double.tryParse(precioCtrl.text.trim()) ?? 0.0,
+                'stock': int.tryParse(stockCtrl.text.trim()) ?? 0,
+                'comercianteId': SesionActual.usuarioId,
+                'nombreTienda': SesionActual.nombre ?? 'Tienda Local',
+              };
+
               try {
-                final response = await http.post(
-                  Uri.parse('$baseUrl/productos'),
-                  headers: {'Content-Type': 'application/json'},
-                  body: json.encode({
-                    'nombre': nombreController.text.trim(),
-                    'descripcion': descController.text.trim(),
-                    'precio': double.parse(precioController.text.trim()),
-                    'stock': int.parse(stockController.text.trim()),
-                    'comercianteId': SesionActual.usuarioId,
-                    'nombreTienda': SesionActual.nombre ?? 'Tienda Local',
-                  }),
-                );
+                final http.Response response;
+                if (productoEditar == null) {
+                  response = await http.post(
+                    Uri.parse('$baseUrl/productos'),
+                    headers: SesionActual.headersAuth,
+                    body: json.encode(payload),
+                  );
+                } else {
+                  response = await http.put(
+                    Uri.parse('$baseUrl/productos/${productoEditar['id']}'),
+                    headers: SesionActual.headersAuth,
+                    body: json.encode(payload),
+                  );
+                }
 
                 if (response.statusCode == 200 || response.statusCode == 201) {
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
                   await obtenerMisProductos();
                   if (mounted) {
                     ScaffoldMessenger.of(this.context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Producto publicado en tu tienda'),
-                        backgroundColor: Colors.green,
+                      SnackBar(
+                        content: Text(
+                          productoEditar == null
+                              ? 'Producto publicado correctamente'
+                              : 'Producto actualizado',
+                        ),
+                        backgroundColor: Colors.green.shade700,
                       ),
                     );
                   }
                 } else {
                   setDialogState(() => guardando = false);
+                  if (mounted) {
+                    ScaffoldMessenger.of(this.context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Error (${response.statusCode}): Verifica sesión de Comerciante',
+                        ),
+                        backgroundColor: Colors.red.shade700,
+                      ),
+                    );
+                  }
                 }
               } catch (e) {
                 setDialogState(() => guardando = false);
@@ -152,43 +232,61 @@ class _ComercianteScreenState extends State<ComercianteScreen>
             }
 
             return AlertDialog(
-              title: const Text('Nuevo Producto'),
-              content: Form(
-                key: formKey,
-                child: SingleChildScrollView(
+              title: Text(
+                productoEditar == null ? 'Nuevo Producto' : 'Editar Producto',
+              ),
+              content: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       TextFormField(
-                        controller: nombreController,
-                        decoration:
-                            const InputDecoration(labelText: 'Nombre del producto'),
-                        validator: (v) =>
-                            (v == null || v.isEmpty) ? 'Obligatorio' : null,
+                        controller: nombreCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Nombre del producto',
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Ingresa un nombre'
+                            : null,
                       ),
+                      const SizedBox(height: 12),
                       TextFormField(
-                        controller: descController,
-                        decoration:
-                            const InputDecoration(labelText: 'Descripción breve'),
+                        controller: descCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Descripción (ej. 1 kg, pieza, bolsa)',
+                          border: OutlineInputBorder(),
+                        ),
                       ),
+                      const SizedBox(height: 12),
                       TextFormField(
-                        controller: precioController,
+                        controller: precioCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Precio (\$ MXN)',
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (v) {
+                          final n = double.tryParse(v ?? '');
+                          if (n == null || n <= 0) return 'Precio inválido';
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: stockCtrl,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Precio (\$)'),
-                        validator: (v) =>
-                            (v == null || double.tryParse(v) == null)
-                                ? 'Ingresa un precio válido'
-                                : null,
-                      ),
-                      TextFormField(
-                        controller: stockController,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'Stock inicial'),
-                        validator: (v) =>
-                            (v == null || int.tryParse(v) == null)
-                                ? 'Ingresa cantidad entera'
-                                : null,
+                        decoration: const InputDecoration(
+                          labelText: 'Stock disponible',
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (v) {
+                          final n = int.tryParse(v ?? '');
+                          if (n == null || n < 0) return 'Cantidad inválida';
+                          return null;
+                        },
                       ),
                     ],
                   ),
@@ -196,20 +294,102 @@ class _ComercianteScreenState extends State<ComercianteScreen>
               ),
               actions: [
                 TextButton(
-                  onPressed: guardando ? null : () => Navigator.pop(dialogContext),
+                  onPressed:
+                      guardando ? null : () => Navigator.pop(dialogContext),
                   child: const Text('Cancelar'),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blue.shade700,
+                    backgroundColor: Colors.orange.shade800,
                     foregroundColor: Colors.white,
                   ),
                   onPressed: guardando ? null : guardar,
-                  child: Text(guardando ? 'Guardando...' : 'Publicar'),
+                  child: Text(guardando ? 'Guardando...' : 'Guardar'),
                 ),
               ],
             );
           },
+        );
+      },
+    );
+  }
+
+  Widget _construirTabProductos() {
+    if (cargandoProductos) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (errorProductos != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(errorProductos!, style: const TextStyle(color: Colors.red)),
+            const SizedBox(height: 12),
+            ElevatedButton(
+              onPressed: obtenerMisProductos,
+              child: const Text('Reintentar'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (misProductos.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.inventory_2_outlined,
+                size: 64, color: Colors.grey.shade400),
+            const SizedBox(height: 12),
+            const Text(
+              'Tu tienda aún no tiene productos publicados',
+              style: TextStyle(fontSize: 16, color: Colors.grey),
+            ),
+            const SizedBox(height: 14),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange.shade800,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => abrirFormularioProducto(),
+              icon: const Icon(Icons.add),
+              label: const Text('Publicar primer producto'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
+      itemCount: misProductos.length,
+      itemBuilder: (context, index) {
+        final prod = misProductos[index];
+        final double precio = (prod['precio'] as num).toDouble();
+        final int stock = prod['stock'] ?? 0;
+
+        return Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: Colors.orange.shade100,
+              child: Icon(Icons.store, color: Colors.orange.shade900),
+            ),
+            title: Text(
+              prod['nombre'],
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(
+              '${(prod['descripcion'] ?? '').toString().isNotEmpty ? '${prod['descripcion']} • ' : ''}\$${precio.toStringAsFixed(2)} • Stock: $stock',
+            ),
+            trailing: IconButton(
+              tooltip: 'Editar precio o stock',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => abrirFormularioProducto(productoEditar: prod),
+            ),
+          ),
         );
       },
     );
@@ -220,28 +400,63 @@ class _ComercianteScreenState extends State<ComercianteScreen>
       return const Center(child: CircularProgressIndicator());
     }
 
-    if (pedidos.isEmpty) {
-      return const Center(
-        child: Text(
-          'Aún no hay pedidos para tu tienda',
-          style: TextStyle(fontSize: 16, color: Colors.grey),
+    if (errorPedidos != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                errorPedidos!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.red),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: obtenerPedidosTienda,
+                child: const Text('Reintentar'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (pedidosTienda.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.receipt_long_outlined,
+                size: 64, color: Colors.grey.shade400),
+            const SizedBox(height: 12),
+            const Text(
+              'No tienes pedidos recibidos todavía',
+              style: TextStyle(fontSize: 16, color: Colors.grey),
+            ),
+          ],
         ),
       );
     }
 
     return ListView.builder(
       padding: const EdgeInsets.all(12),
-      itemCount: pedidos.length,
+      itemCount: pedidosTienda.length,
       itemBuilder: (context, index) {
-        final pedido = pedidos[index];
-        final int id = pedido['id'];
+        final pedido = pedidosTienda[index];
+        final int id = pedido['id'] ?? 0;
+        final String cliente = pedido['clienteNombre'] ?? 'Cliente';
+        final String direccion = pedido['direccionEntrega'] ?? '';
         final String estado = pedido['estado'] ?? 'Pendiente';
-        final double total = (pedido['total'] as num?)?.toDouble() ?? 0.0;
+        final double subtotalTienda =
+            (pedido['total'] as num?)?.toDouble() ?? 0.0;
         final List<dynamic> detalles = pedido['detalles'] ?? [];
 
         return Card(
-          elevation: 2,
           margin: const EdgeInsets.only(bottom: 12),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -251,16 +466,17 @@ class _ComercianteScreenState extends State<ComercianteScreen>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Pedido #$id • ${pedido['clienteNombre']}',
+                      'Pedido #$id',
                       style: const TextStyle(
-                        fontSize: 16,
+                        fontSize: 17,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     Chip(
                       label: Text(
                         estado,
-                        style: const TextStyle(fontSize: 12),
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.bold),
                       ),
                       backgroundColor: estado == 'Pendiente'
                           ? Colors.orange.shade100
@@ -268,24 +484,23 @@ class _ComercianteScreenState extends State<ComercianteScreen>
                     ),
                   ],
                 ),
-                Text(
-                  'Dirección: ${pedido['direccionEntrega']} • Tel: ${pedido['telefono']}',
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
-                ),
+                Text('Cliente: $cliente • $direccion',
+                    style:
+                        TextStyle(fontSize: 13, color: Colors.grey.shade700)),
                 const Divider(),
                 ...detalles.map((d) => Text(
-                      '• ${d['cantidad']} x ${d['nombreProducto']}',
+                      '• ${d['cantidad']} x ${d['nombreProducto']} (\$${(d['precioUnitario'] as num).toStringAsFixed(2)} c/u)',
                       style: const TextStyle(fontSize: 14),
                     )),
-                const SizedBox(height: 10),
+                const Divider(),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Total tienda: \$${total.toStringAsFixed(2)}',
+                      'Tu venta: \$${subtotalTienda.toStringAsFixed(2)}',
                       style: const TextStyle(
-                        fontWeight: FontWeight.bold,
                         fontSize: 16,
+                        fontWeight: FontWeight.bold,
                         color: Colors.green,
                       ),
                     ),
@@ -296,7 +511,7 @@ class _ComercianteScreenState extends State<ComercianteScreen>
                           foregroundColor: Colors.white,
                         ),
                         onPressed: () => marcarListoParaEnvio(id),
-                        icon: const Icon(Icons.check),
+                        icon: const Icon(Icons.check, size: 18),
                         label: const Text('Listo para envío'),
                       ),
                   ],
@@ -309,89 +524,24 @@ class _ComercianteScreenState extends State<ComercianteScreen>
     );
   }
 
-  Widget _construirTabProductos() {
-    if (cargandoProductos) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    if (misProductos.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Tu tienda aún no tiene productos publicados',
-              style: TextStyle(fontSize: 16, color: Colors.grey),
-            ),
-            const SizedBox(height: 12),
-            ElevatedButton.icon(
-              onPressed: mostrarDialogoNuevoProducto,
-              icon: const Icon(Icons.add),
-              label: const Text('Agregar primer producto'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(12),
-      itemCount: misProductos.length,
-      itemBuilder: (context, index) {
-        final prod = misProductos[index];
-        final double precio = (prod['precio'] as num).toDouble();
-        return Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            leading: const Icon(Icons.inventory_2, color: Colors.blue),
-            title: Text(
-              prod['nombre'],
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            subtitle: Text(prod['descripcion'] ?? ''),
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  '\$${precio.toStringAsFixed(2)}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.green,
-                  ),
-                ),
-                Text(
-                  'Stock: ${prod['stock']}',
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final String titulo = SesionActual.nombre != null
-        ? 'Tienda: ${SesionActual.nombre}'
-        : 'Panel Comerciante';
+    final String nombreTienda = SesionActual.nombre ?? 'Comerciante';
 
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          titulo,
+          'Tienda: $nombreTienda',
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
-        backgroundColor: Colors.blue.shade700,
+        backgroundColor: Colors.orange.shade800,
         foregroundColor: Colors.white,
         actions: [
           IconButton(
             tooltip: 'Actualizar',
             onPressed: () {
-              obtenerPedidos();
               obtenerMisProductos();
+              obtenerPedidosTienda();
             },
             icon: const Icon(Icons.refresh),
           ),
@@ -411,12 +561,12 @@ class _ComercianteScreenState extends State<ComercianteScreen>
           indicatorColor: Colors.white,
           tabs: [
             Tab(
-              icon: const Icon(Icons.receipt_long),
-              text: 'Pedidos (${pedidos.length})',
+              icon: const Icon(Icons.inventory_2),
+              text: 'Mis Productos (${misProductos.length})',
             ),
             Tab(
-              icon: const Icon(Icons.store),
-              text: 'Mis Productos (${misProductos.length})',
+              icon: const Icon(Icons.shopping_bag),
+              text: 'Pedidos (${pedidosTienda.length})',
             ),
           ],
         ),
@@ -424,14 +574,14 @@ class _ComercianteScreenState extends State<ComercianteScreen>
       body: TabBarView(
         controller: _tabController,
         children: [
-          _construirTabPedidos(),
           _construirTabProductos(),
+          _construirTabPedidos(),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: Colors.blue.shade700,
+        backgroundColor: Colors.orange.shade800,
         foregroundColor: Colors.white,
-        onPressed: mostrarDialogoNuevoProducto,
+        onPressed: () => abrirFormularioProducto(),
         icon: const Icon(Icons.add),
         label: const Text('Nuevo Producto'),
       ),

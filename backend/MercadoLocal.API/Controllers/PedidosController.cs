@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -7,9 +7,9 @@ using MercadoLocal.API.Models;
 
 namespace MercadoLocal.API.Controllers
 {
-    [Route("api/[controller]")]
     [ApiController]
-    [Authorize] // Ningún endpoint de pedidos responde sin token JWT válido
+    [Route("api/[controller]")]
+    [Authorize]
     public class PedidosController : ControllerBase
     {
         private readonly ApplicationDbContext _context;
@@ -21,110 +21,84 @@ namespace MercadoLocal.API.Controllers
             _logger = logger;
         }
 
-        // GET: api/pedidos
         [HttpGet]
-        public async Task<IActionResult> GetPedidos(
-            [FromQuery] int? clienteId,
-            [FromQuery] int? comercianteId,
-            [FromQuery] int? repartidorId)
+        public async Task<IActionResult> GetPedidos([FromQuery] int? clienteId, [FromQuery] int? comercianteId, [FromQuery] int? repartidorId)
         {
-            var query = _context.Pedidos
+            var pedidos = await _context.Pedidos
                 .Include(p => p.Detalles)
-                .AsQueryable();
+                .OrderByDescending(p => p.Id)
+                .ToListAsync();
 
             if (clienteId.HasValue)
             {
-                query = query.Where(p => p.ClienteId == clienteId.Value);
+                pedidos = pedidos.Where(p => p.ClienteId == clienteId.Value).ToList();
             }
-
-            if (comercianteId.HasValue)
+            else if (comercianteId.HasValue)
             {
-                query = query.Where(p => p.Detalles.Any(d => d.ComercianteId == comercianteId.Value));
-            }
-
-            if (repartidorId.HasValue)
-            {
-                query = query.Where(p =>
-                    (p.Estado == "Listo para envío" && (p.RepartidorId == null || p.RepartidorId == repartidorId.Value)) ||
-                    (p.Estado == "Entregado y Pagado" && p.RepartidorId == repartidorId.Value));
-            }
-
-            var lista = await query.OrderByDescending(p => p.Id).ToListAsync();
-
-            var resultado = lista.Select(p =>
-            {
-                var detallesFiltrados = comercianteId.HasValue
-                    ? p.Detalles.Where(d => d.ComercianteId == comercianteId.Value).ToList()
-                    : p.Detalles.ToList();
-
-                var totalMostrar = comercianteId.HasValue
-                    ? detallesFiltrados.Sum(d => d.PrecioUnitario * d.Cantidad)
-                    : p.Total;
-
-                return new
-                {
-                    id = p.Id,
-                    clienteId = p.ClienteId,
-                    clienteNombre = p.ClienteNombre,
-                    direccionEntrega = p.DireccionEntrega,
-                    telefono = p.Telefono,
-                    estado = p.Estado,
-                    total = totalMostrar,
-                    repartidorId = p.RepartidorId,
-                    repartidorNombre = p.RepartidorNombre,
-                    detalles = detallesFiltrados.Select(d => new
+                pedidos = pedidos
+                    .Where(p => p.Detalles.Any(d => d.ComercianteId == comercianteId.Value))
+                    .Select(p => new Pedido
                     {
-                        id = d.Id,
-                        productoId = d.ProductoId,
-                        nombreProducto = d.NombreProducto,
-                        cantidad = d.Cantidad,
-                        precioUnitario = d.PrecioUnitario,
-                        nombreTienda = d.NombreTienda
+                        Id = p.Id,
+                        ClienteId = p.ClienteId,
+                        ClienteNombre = p.ClienteNombre,
+                        DireccionEntrega = p.DireccionEntrega,
+                        Telefono = p.Telefono,
+                        Estado = p.Estado,
+                        RepartidorId = p.RepartidorId,
+                        RepartidorNombre = p.RepartidorNombre,
+                        Detalles = p.Detalles.Where(d => d.ComercianteId == comercianteId.Value).ToList(),
+                        Total = p.Detalles.Where(d => d.ComercianteId == comercianteId.Value).Sum(d => d.PrecioUnitario * d.Cantidad)
                     })
-                };
-            });
+                    .ToList();
+            }
+            else if (repartidorId.HasValue)
+            {
+                pedidos = pedidos
+                    .Where(p =>
+                        (p.Estado == "Esperando repartidor" && p.RepartidorId == null) ||
+                        p.RepartidorId == repartidorId.Value)
+                    .ToList();
+            }
 
-            return Ok(resultado);
+            return Ok(pedidos);
         }
 
-        // POST: api/pedidos (solo rol Cliente autenticado)
-        [Authorize(Roles = "Cliente")]
         [HttpPost]
-        public async Task<IActionResult> CrearPedido([FromBody] CrearPedidoDto dto)
+        [Authorize(Roles = "Cliente")]
+        public async Task<IActionResult> CrearPedido([FromBody] CrearPedidoRequest req)
         {
-            if (dto.Items == null || !dto.Items.Any())
-            {
-                return BadRequest("El pedido debe incluir al menos un producto.");
-            }
+            if (req.Items == null || !req.Items.Any())
+                return BadRequest("El pedido no contiene productos.");
+
+            if (string.IsNullOrWhiteSpace(req.ClienteNombre) || string.IsNullOrWhiteSpace(req.DireccionEntrega))
+                return BadRequest("Nombre y dirección de entrega son obligatorios.");
+
+            if (string.IsNullOrWhiteSpace(req.Telefono) || !Regex.IsMatch(req.Telefono.Trim(), @"^\d{10}$"))
+                return BadRequest("El teléfono debe contener exactamente 10 dígitos numéricos.");
 
             var pedido = new Pedido
             {
-                ClienteId = dto.ClienteId,
-                ClienteNombre = dto.ClienteNombre.Trim(),
-                DireccionEntrega = dto.DireccionEntrega.Trim(),
-                Telefono = dto.Telefono.Trim(),
+                ClienteId = req.ClienteId,
+                ClienteNombre = req.ClienteNombre.Trim(),
+                DireccionEntrega = req.DireccionEntrega.Trim(),
+                Telefono = req.Telefono.Trim(),
                 Estado = "Pendiente",
-                FechaCreacion = DateTime.UtcNow
+                Detalles = new List<DetallePedido>()
             };
 
-            decimal totalCalculado = 0;
-
-            foreach (var item in dto.Items)
+            decimal total = 0;
+            foreach (var item in req.Items)
             {
                 var producto = await _context.Productos.FindAsync(item.ProductoId);
-                if (producto == null)
-                {
-                    return BadRequest($"El producto con ID {item.ProductoId} no existe.");
-                }
-
-                if (producto.Stock < item.Cantidad)
-                {
-                    return BadRequest($"Stock insuficiente para {producto.Nombre}. Disponible: {producto.Stock}");
-                }
+                if (producto == null || producto.Stock < item.Cantidad || item.Cantidad <= 0)
+                    return BadRequest($"Stock insuficiente para el producto ID {item.ProductoId}.");
 
                 producto.Stock -= item.Cantidad;
+                var subtotal = producto.Precio * item.Cantidad;
+                total += subtotal;
 
-                var detalle = new DetallePedido
+                pedido.Detalles.Add(new DetallePedido
                 {
                     ProductoId = producto.Id,
                     NombreProducto = producto.Nombre,
@@ -132,92 +106,61 @@ namespace MercadoLocal.API.Controllers
                     PrecioUnitario = producto.Precio,
                     ComercianteId = producto.ComercianteId,
                     NombreTienda = producto.NombreTienda
-                };
-
-                totalCalculado += producto.Precio * item.Cantidad;
-                pedido.Detalles.Add(detalle);
+                });
             }
 
-            pedido.Total = totalCalculado;
-
+            pedido.Total = total;
             _context.Pedidos.Add(pedido);
             await _context.SaveChangesAsync();
 
-            _logger.LogInformation(
-                "AUDITORÍA PEDIDOS: PedidoID={PedidoId} creado por ClienteID={ClienteId}, Total=${Total}",
+            _logger.LogInformation("AUDITORÍA SEGURIDAD: Pedido #{PedidoId} creado por Cliente ID={ClienteId}, Total=${Total}",
                 pedido.Id, pedido.ClienteId, pedido.Total);
 
-            return Ok(new
-            {
-                mensaje = "Pedido registrado correctamente",
-                pedidoId = pedido.Id
-            });
+            return CreatedAtAction(nameof(GetPedidos), new { pedidoId = pedido.Id }, new { pedidoId = pedido.Id, total = pedido.Total });
         }
 
-        // PUT: api/pedidos/5/estado (solo Comerciante o Repartidor autenticados)
-        [Authorize(Roles = "Comerciante,Repartidor")]
         [HttpPut("{id}/estado")]
-        public async Task<IActionResult> ActualizarEstado(int id, [FromBody] ActualizarEstadoPedidoDto dto)
+        [Authorize(Roles = "Comerciante,Repartidor")]
+        public async Task<IActionResult> ActualizarEstado(int id, [FromBody] ActualizarEstadoRequest req)
         {
             var pedido = await _context.Pedidos.FindAsync(id);
-            if (pedido == null)
-            {
-                return NotFound("Pedido no encontrado.");
-            }
+            if (pedido == null) return NotFound("Pedido no encontrado.");
 
-            var rolActor = User.FindFirstValue(ClaimTypes.Role);
-            var idActor = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
-            if (dto.RepartidorId.HasValue)
+            if (req.RepartidorId.HasValue)
             {
-                if (pedido.RepartidorId.HasValue && pedido.RepartidorId != dto.RepartidorId)
-                {
-                    _logger.LogWarning(
-                        "AUDITORÍA SEGURIDAD: Intento de tomar PedidoID={PedidoId} ya asignado por ActorID={ActorId}",
-                        id, idActor);
+                if (pedido.RepartidorId != null && pedido.RepartidorId != req.RepartidorId)
                     return BadRequest("Este pedido ya fue tomado por otro repartidor.");
-                }
-                pedido.RepartidorId = dto.RepartidorId;
-                pedido.RepartidorNombre = dto.RepartidorNombre;
+
+                pedido.RepartidorId = req.RepartidorId;
+                pedido.RepartidorNombre = req.RepartidorNombre;
             }
 
-            if (!string.IsNullOrWhiteSpace(dto.Estado))
-            {
-                pedido.Estado = dto.Estado.Trim();
-            }
-
+            pedido.Estado = req.Estado;
             await _context.SaveChangesAsync();
 
-            _logger.LogInformation(
-                "AUDITORÍA PEDIDOS: PedidoID={PedidoId} cambió a estado '{Estado}' por Rol={Rol}, ActorID={ActorId}",
-                pedido.Id, pedido.Estado, rolActor, idActor);
+            _logger.LogInformation("AUDITORÍA SEGURIDAD: Pedido #{PedidoId} cambió a estado '{Estado}' (RepartidorId={RepId})",
+                id, pedido.Estado, pedido.RepartidorId);
 
-            return Ok(new
-            {
-                mensaje = "Estado actualizado",
-                id = pedido.Id,
-                estado = pedido.Estado,
-                repartidorId = pedido.RepartidorId
-            });
+            return Ok(pedido);
         }
     }
 
-    public class CrearPedidoDto
+    public class CrearPedidoRequest
     {
         public int? ClienteId { get; set; }
         public string ClienteNombre { get; set; } = string.Empty;
         public string DireccionEntrega { get; set; } = string.Empty;
         public string Telefono { get; set; } = string.Empty;
-        public List<ItemPedidoDto> Items { get; set; } = new();
+        public List<ItemPedidoRequest> Items { get; set; } = new();
     }
 
-    public class ItemPedidoDto
+    public class ItemPedidoRequest
     {
         public int ProductoId { get; set; }
         public int Cantidad { get; set; }
     }
 
-    public class ActualizarEstadoPedidoDto
+    public class ActualizarEstadoRequest
     {
         public string Estado { get; set; } = string.Empty;
         public int? RepartidorId { get; set; }

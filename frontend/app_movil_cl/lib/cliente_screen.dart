@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'sesion_actual.dart';
 
@@ -171,7 +172,10 @@ class _ClienteScreenState extends State<ClienteScreen>
     final formKey = GlobalKey<FormState>();
     final nombreController =
         TextEditingController(text: SesionActual.nombre ?? '');
-    final direccionController = TextEditingController();
+    final calleController = TextEditingController();
+    final numeroExtController = TextEditingController();
+    final coloniaController = TextEditingController();
+    final referenciasController = TextEditingController();
     final telefonoController = TextEditingController();
 
     bool enviandoPedido = false;
@@ -198,10 +202,19 @@ class _ClienteScreenState extends State<ClienteScreen>
 
               final double montoFinal = totalPagar;
 
+              final String calle = calleController.text.trim();
+              final String numExt = numeroExtController.text.trim();
+              final String colonia = coloniaController.text.trim();
+              final String refs = referenciasController.text.trim();
+
+              final String direccionCompleta = refs.isEmpty
+                  ? '$calle #$numExt, Col. $colonia, Tepic'
+                  : '$calle #$numExt, Col. $colonia, Tepic (Ref:$refs)';
+
               final payload = {
                 'clienteId': SesionActual.usuarioId,
                 'clienteNombre': nombreController.text.trim(),
-                'direccionEntrega': direccionController.text.trim(),
+                'direccionEntrega': direccionCompleta,
                 'telefono': telefonoController.text.trim(),
                 'items': items
                     .map((item) => {
@@ -256,7 +269,7 @@ class _ClienteScreenState extends State<ClienteScreen>
                   setModalState(() {
                     enviandoPedido = false;
                     errorEnvio =
-                        'No se pudo registrar (${response.statusCode}): ${response.body}';
+                        'No se pudo registrar (${response.statusCode}):${response.body.replaceAll('"', '')}';
                   });
                 }
               } catch (e) {
@@ -309,7 +322,7 @@ class _ClienteScreenState extends State<ClienteScreen>
                       )
                     else ...[
                       ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 200),
+                        constraints: const BoxConstraints(maxHeight: 170),
                         child: ListView.builder(
                           shrinkWrap: true,
                           itemCount: items.length,
@@ -375,7 +388,7 @@ class _ClienteScreenState extends State<ClienteScreen>
                       ),
                       const Divider(),
                       const Text(
-                        'Datos de Entrega (Pago en efectivo al recibir)',
+                        'Datos de Entrega en Tepic (Pago en efectivo al recibir)',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
@@ -390,46 +403,118 @@ class _ClienteScreenState extends State<ClienteScreen>
                               controller: nombreController,
                               enabled: !enviandoPedido,
                               decoration: const InputDecoration(
-                                labelText: 'Nombre completo',
+                                labelText: 'Nombre quien recibe',
                                 prefixIcon: Icon(Icons.person_outline),
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
                               validator: (val) =>
                                   (val == null || val.trim().isEmpty)
-                                      ? 'Ingresa tu nombre'
+                                      ? 'Ingresa el nombre'
                                       : null,
                             ),
                             const SizedBox(height: 10),
-                            TextFormField(
-                              controller: direccionController,
-                              enabled: !enviandoPedido,
-                              decoration: const InputDecoration(
-                                labelText: 'Dirección en Tepic (Calle, # y Col.)',
-                                prefixIcon: Icon(Icons.location_on_outlined),
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              validator: (val) =>
-                                  (val == null || val.trim().isEmpty)
-                                      ? 'Ingresa la dirección de entrega'
-                                      : null,
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: TextFormField(
+                                    controller: calleController,
+                                    enabled: !enviandoPedido,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Calle',
+                                      prefixIcon: Icon(Icons.signpost_outlined),
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                    validator: (val) =>
+                                        (val == null || val.trim().isEmpty)
+                                            ? 'Ingresa la calle'
+                                            : null,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 2,
+                                  child: TextFormField(
+                                    controller: numeroExtController,
+                                    enabled: !enviandoPedido,
+                                    decoration: const InputDecoration(
+                                      labelText: 'No. Ext.',
+                                      hintText: 'Ej. 124-A',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                    validator: (val) =>
+                                        (val == null || val.trim().isEmpty)
+                                            ? 'Obligatorio'
+                                            : null,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: coloniaController,
+                                    enabled: !enviandoPedido,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Colonia / Fracc.',
+                                      prefixIcon:
+                                          Icon(Icons.location_city_outlined),
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                    validator: (val) =>
+                                        (val == null || val.trim().isEmpty)
+                                            ? 'Ingresa la colonia'
+                                            : null,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: referenciasController,
+                                    enabled: !enviandoPedido,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Referencias (Opcional)',
+                                      hintText: 'Ej. Casa azul',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 10),
                             TextFormField(
                               controller: telefonoController,
                               enabled: !enviandoPedido,
-                              keyboardType: TextInputType.phone,
+                              keyboardType: TextInputType.number,
+                              maxLength: 10,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(10),
+                              ],
                               decoration: const InputDecoration(
-                                labelText: 'Teléfono / WhatsApp',
+                                labelText: 'Teléfono / WhatsApp (10 dígitos)',
+                                hintText: '3111234567',
                                 prefixIcon: Icon(Icons.phone_outlined),
                                 border: OutlineInputBorder(),
                                 isDense: true,
+                                counterText: '',
                               ),
-                              validator: (val) =>
-                                  (val == null || val.trim().length < 7)
-                                      ? 'Ingresa un teléfono válido'
-                                      : null,
+                              validator: (val) {
+                                final limpio = (val ?? '').trim();
+                                if (limpio.length != 10) {
+                                  return 'Debe tener exactamente 10 dígitos';
+                                }
+                                return null;
+                              },
                             ),
                           ],
                         ),
@@ -703,7 +788,7 @@ class _ClienteScreenState extends State<ClienteScreen>
               ),
             ),
             subtitle: Text(
-              '${productosTienda.length} ${productosTienda.length == 1 ? 'producto disponible' : 'productos disponibles'}',
+              '${productosTienda.length}${productosTienda.length == 1 ? 'producto disponible' : 'productos disponibles'}',
               style: TextStyle(
                 fontSize: 13,
                 color: Colors.grey.shade700,
@@ -719,8 +804,9 @@ class _ClienteScreenState extends State<ClienteScreen>
   }
 
   int _pasoActualPedido(String estado) {
-    if (estado == 'Entregado y Pagado') return 3;
-    if (estado == 'Listo para envío') return 2;
+    if (estado == 'Entregado y Pagado') return 4;
+    if (estado == 'En camino') return 3;
+    if (estado == 'Esperando repartidor') return 2;
     return 1;
   }
 
@@ -743,7 +829,7 @@ class _ClienteScreenState extends State<ClienteScreen>
             etiqueta,
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 10,
               fontWeight: completado ? FontWeight.bold : FontWeight.normal,
               color: completado ? Colors.green.shade800 : Colors.grey,
             ),
@@ -812,7 +898,10 @@ class _ClienteScreenState extends State<ClienteScreen>
 
         Color colorEstado = Colors.orange.shade800;
         Color fondoEstado = Colors.orange.shade100;
-        if (estado == 'Listo para envío') {
+        if (estado == 'Esperando repartidor') {
+          colorEstado = Colors.amber.shade900;
+          fondoEstado = Colors.amber.shade100;
+        } else if (estado == 'En camino') {
           colorEstado = Colors.blue.shade800;
           fondoEstado = Colors.blue.shade100;
         } else if (estado == 'Entregado y Pagado') {
@@ -865,13 +954,14 @@ class _ClienteScreenState extends State<ClienteScreen>
                 Row(
                   children: [
                     _construirIndicadorPaso('1. Recibido', 1, pasoActual),
-                    _construirIndicadorPaso('2. En camino', 2, pasoActual),
-                    _construirIndicadorPaso('3. Entregado', 3, pasoActual),
+                    _construirIndicadorPaso('2. Buscando rep.', 2, pasoActual),
+                    _construirIndicadorPaso('3. En camino', 3, pasoActual),
+                    _construirIndicadorPaso('4. Entregado', 4, pasoActual),
                   ],
                 ),
                 const Divider(height: 20),
                 Text(
-                  'Entrega a: $cliente ($direccion)',
+                  'Entrega a: $cliente • $direccion',
                   style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
                 ),
                 if (pedido['repartidorNombre'] != null) ...[

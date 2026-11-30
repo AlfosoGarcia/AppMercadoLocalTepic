@@ -1,7 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -11,133 +10,86 @@ using MercadoLocal.API.Models;
 
 namespace MercadoLocal.API.Controllers
 {
-    [Route("api/[controller]")]
     [ApiController]
+    [Route("api/[controller]")]
     public class UsuariosController : ControllerBase
     {
         private readonly ApplicationDbContext _context;
-        private readonly IConfiguration _configuration;
+        private readonly IConfiguration _config;
         private readonly ILogger<UsuariosController> _logger;
         private readonly PasswordHasher<Usuario> _passwordHasher = new();
 
-        public UsuariosController(
-            ApplicationDbContext context,
-            IConfiguration configuration,
-            ILogger<UsuariosController> logger)
+        public UsuariosController(ApplicationDbContext context, IConfiguration config, ILogger<UsuariosController> logger)
         {
             _context = context;
-            _configuration = configuration;
+            _config = config;
             _logger = logger;
         }
 
-        // POST: api/usuarios/registro
-        [AllowAnonymous]
         [HttpPost("registro")]
-        public async Task<IActionResult> Registro([FromBody] RegistroUsuarioDto dto)
+        public async Task<IActionResult> Registrar([FromBody] Usuario nuevoUsuario)
         {
-            if (string.IsNullOrWhiteSpace(dto.Nombre) ||
-                string.IsNullOrWhiteSpace(dto.Email) ||
-                string.IsNullOrWhiteSpace(dto.Password))
-            {
-                return BadRequest("Todos los campos son obligatorios.");
-            }
+            if (string.IsNullOrWhiteSpace(nuevoUsuario.Email) || string.IsNullOrWhiteSpace(nuevoUsuario.PasswordHash))
+                return BadRequest("Correo y contraseña obligatorios.");
 
-            var emailNormalizado = dto.Email.Trim().ToLower();
-            var existe = await _context.Usuarios.AnyAsync(u => u.Email.ToLower() == emailNormalizado);
+            var existe = await _context.Usuarios.AnyAsync(u => u.Email == nuevoUsuario.Email);
             if (existe)
             {
-                _logger.LogWarning("AUDITORÍA SEGURIDAD: Intento de registro con correo duplicado ({Email})", emailNormalizado);
-                return BadRequest("Este correo electrónico ya está registrado.");
+                _logger.LogWarning("AUDITORÍA SEGURIDAD: Intento de registro duplicado para {Email}", nuevoUsuario.Email);
+                return BadRequest("El correo ya está registrado.");
             }
 
-            var rolesPermitidos = new[] { "Cliente", "Comerciante", "Repartidor" };
-            var rolValido = rolesPermitidos.Contains(dto.Rol) ? dto.Rol : "Cliente";
+            nuevoUsuario.Rol = string.IsNullOrWhiteSpace(nuevoUsuario.Rol) ? "Cliente" : nuevoUsuario.Rol;
+            nuevoUsuario.PasswordHash = _passwordHasher.HashPassword(nuevoUsuario, nuevoUsuario.PasswordHash);
 
-            var usuario = new Usuario
-            {
-                Nombre = dto.Nombre.Trim(),
-                Email = emailNormalizado,
-                Rol = rolValido
-            };
-
-            // Cifrado criptográfico con PBKDF2 + Salt aleatorio (ISO/IEC 27001 A.8.24)
-            usuario.PasswordHash = _passwordHasher.HashPassword(usuario, dto.Password.Trim());
-
-            _context.Usuarios.Add(usuario);
+            _context.Usuarios.Add(nuevoUsuario);
             await _context.SaveChangesAsync();
 
-            var token = GenerarTokenJwt(usuario);
-
-            _logger.LogInformation(
-                "AUDITORÍA SEGURIDAD: Nuevo usuario registrado ID={UserId}, Email={Email}, Rol={Rol}",
-                usuario.Id, usuario.Email, usuario.Rol);
+            var token = GenerarTokenJwt(nuevoUsuario);
+            _logger.LogInformation("AUDITORÍA SEGURIDAD: Nuevo usuario registrado ID={Id}, Rol={Rol}", nuevoUsuario.Id, nuevoUsuario.Rol);
 
             return Ok(new
             {
-                id = usuario.Id,
-                nombre = usuario.Nombre,
-                email = usuario.Email,
-                rol = usuario.Rol,
+                id = nuevoUsuario.Id,
+                nombre = nuevoUsuario.Nombre,
+                email = nuevoUsuario.Email,
+                rol = nuevoUsuario.Rol,
                 token
             });
         }
 
-        // POST: api/usuarios/login
-        [AllowAnonymous]
         [HttpPost("login")]
-        public async Task<IActionResult> Login([FromBody] LoginUsuarioDto dto)
+        public async Task<IActionResult> Login([FromBody] LoginRequest req)
         {
-            if (string.IsNullOrWhiteSpace(dto.Email) || string.IsNullOrWhiteSpace(dto.Password))
-            {
-                return BadRequest("Ingresa correo y contraseña.");
-            }
-
-            var emailNormalizado = dto.Email.Trim().ToLower();
-            var usuario = await _context.Usuarios
-                .FirstOrDefaultAsync(u => u.Email.ToLower() == emailNormalizado);
-
+            var usuario = await _context.Usuarios.FirstOrDefaultAsync(u => u.Email == req.Email);
             if (usuario == null)
             {
-                _logger.LogWarning(
-                    "AUDITORÍA SEGURIDAD: Inicio de sesión fallido (usuario no encontrado) para Email={Email}",
-                    emailNormalizado);
+                _logger.LogWarning("AUDITORÍA SEGURIDAD: Login fallido (correo no encontrado) para {Email}", req.Email);
                 return Unauthorized("Credenciales inválidas.");
             }
 
-            PasswordVerificationResult verificacion;
-            try
+            bool valido = false;
+            if (usuario.PasswordHash.StartsWith("AQAAAA"))
             {
-                verificacion = _passwordHasher.VerifyHashedPassword(
-                    usuario, usuario.PasswordHash, dto.Password.Trim());
+                var resultado = _passwordHasher.VerifyHashedPassword(usuario, usuario.PasswordHash, req.Password);
+                valido = resultado != PasswordVerificationResult.Failed;
             }
-            catch (FormatException)
+            else if (usuario.PasswordHash == req.Password)
             {
-                // Compatibilidad con cuentas antiguas en texto plano: verifica y actualiza a hash PBKDF2
-                if (usuario.PasswordHash == dto.Password.Trim())
-                {
-                    usuario.PasswordHash = _passwordHasher.HashPassword(usuario, dto.Password.Trim());
-                    await _context.SaveChangesAsync();
-                    verificacion = PasswordVerificationResult.Success;
-                }
-                else
-                {
-                    verificacion = PasswordVerificationResult.Failed;
-                }
+                // Migración automática de cuenta antigua en texto plano a hash PBKDF2
+                usuario.PasswordHash = _passwordHasher.HashPassword(usuario, req.Password);
+                await _context.SaveChangesAsync();
+                valido = true;
             }
 
-            if (verificacion == PasswordVerificationResult.Failed)
+            if (!valido)
             {
-                _logger.LogWarning(
-                    "AUDITORÍA SEGURIDAD: Contraseña incorrecta para UsuarioID={UserId}, Email={Email}",
-                    usuario.Id, usuario.Email);
+                _logger.LogWarning("AUDITORÍA SEGURIDAD: Contraseña incorrecta para usuario {Email}", req.Email);
                 return Unauthorized("Credenciales inválidas.");
             }
 
             var token = GenerarTokenJwt(usuario);
-
-            _logger.LogInformation(
-                "AUDITORÍA SEGURIDAD: Inicio de sesión exitoso UsuarioID={UserId}, Rol={Rol}",
-                usuario.Id, usuario.Rol);
+            _logger.LogInformation("AUDITORÍA SEGURIDAD: Inicio de sesión exitoso ID={Id}, Rol={Rol}", usuario.Id, usuario.Rol);
 
             return Ok(new
             {
@@ -151,7 +103,7 @@ namespace MercadoLocal.API.Controllers
 
         private string GenerarTokenJwt(Usuario usuario)
         {
-            var jwtKey = _configuration["Jwt:Key"]!;
+            var jwtKey = _config["Jwt:Key"] ?? "MercadoLocalTepic2026ClaveSecretaJWT!#987";
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
@@ -163,13 +115,11 @@ namespace MercadoLocal.API.Controllers
                 new Claim(ClaimTypes.Role, usuario.Rol)
             };
 
-            var expiracionMinutos = int.TryParse(_configuration["Jwt:ExpireMinutes"], out var mins) ? mins : 120;
-
             var token = new JwtSecurityToken(
-                issuer: _configuration["Jwt:Issuer"],
-                audience: _configuration["Jwt:Audience"],
+                issuer: _config["Jwt:Issuer"] ?? "MercadoLocal.API",
+                audience: _config["Jwt:Audience"] ?? "MercadoLocal.FlutterClient",
                 claims: claims,
-                expires: DateTime.UtcNow.AddMinutes(expiracionMinutos),
+                expires: DateTime.UtcNow.AddMinutes(double.Parse(_config["Jwt:ExpireMinutes"] ?? "120")),
                 signingCredentials: creds
             );
 
@@ -177,15 +127,7 @@ namespace MercadoLocal.API.Controllers
         }
     }
 
-    public class RegistroUsuarioDto
-    {
-        public string Nombre { get; set; } = string.Empty;
-        public string Email { get; set; } = string.Empty;
-        public string Password { get; set; } = string.Empty;
-        public string Rol { get; set; } = "Cliente";
-    }
-
-    public class LoginUsuarioDto
+    public class LoginRequest
     {
         public string Email { get; set; } = string.Empty;
         public string Password { get; set; } = string.Empty;

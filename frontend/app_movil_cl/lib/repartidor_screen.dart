@@ -83,7 +83,7 @@ class _RepartidorScreenState extends State<RepartidorScreen> {
               content: Text(
                 nuevoEstado == 'Entregado y Pagado'
                     ? 'Pedido #$pedidoId entregado y cobrado'
-                    : 'Pedido #$pedidoId asignado a tu ruta',
+                    : 'Pedido #$pedidoId asignado a tu ruta (En camino)',
               ),
               backgroundColor: Colors.teal.shade700,
             ),
@@ -169,7 +169,7 @@ class _RepartidorScreenState extends State<RepartidorScreen> {
                               size: 64, color: Colors.grey.shade400),
                           const SizedBox(height: 12),
                           const Text(
-                            'No hay envíos listos para recoger por ahora',
+                            'No hay envíos esperando repartidor por ahora',
                             style: TextStyle(fontSize: 16, color: Colors.grey),
                           ),
                         ],
@@ -194,9 +194,9 @@ class _RepartidorScreenState extends State<RepartidorScreen> {
                             pedido['detalles'] ?? [];
 
                         final bool esDisponible =
-                            estado == 'Listo para envío' && repId == null;
+                            estado == 'Esperando repartidor' && repId == null;
                         final bool esEnMiRuta =
-                            estado == 'Listo para envío' &&
+                            estado == 'En camino' &&
                                 repId == SesionActual.usuarioId;
 
                         String etiquetaEstado = 'Entregado';
@@ -204,11 +204,11 @@ class _RepartidorScreenState extends State<RepartidorScreen> {
                         Color fondoBadge = Colors.green.shade100;
 
                         if (esDisponible) {
-                          etiquetaEstado = 'Disponible';
-                          colorBadge = Colors.orange.shade900;
-                          fondoBadge = Colors.orange.shade100;
+                          etiquetaEstado = 'Esperando repartidor';
+                          colorBadge = Colors.amber.shade900;
+                          fondoBadge = Colors.amber.shade100;
                         } else if (esEnMiRuta) {
-                          etiquetaEstado = 'En tu ruta';
+                          etiquetaEstado = 'En camino (Tu ruta)';
                           colorBadge = Colors.blue.shade900;
                           fondoBadge = Colors.blue.shade100;
                         }
@@ -283,8 +283,8 @@ class _RepartidorScreenState extends State<RepartidorScreen> {
                                           backgroundColor: Colors.teal.shade700,
                                           foregroundColor: Colors.white,
                                         ),
-                                        onPressed: () => actualizarEnvio(
-                                            id, 'Listo para envío'),
+                                        onPressed: () =>
+                                            actualizarEnvio(id, 'En camino'),
                                         icon: const Icon(Icons.two_wheeler),
                                         label: const Text('Tomar envío'),
                                       )

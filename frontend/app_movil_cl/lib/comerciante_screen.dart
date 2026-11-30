@@ -112,12 +112,12 @@ class _ComercianteScreenState extends State<ComercianteScreen>
     }
   }
 
-  Future<void> marcarListoParaEnvio(int pedidoId) async {
+  Future<void> marcarEsperandoRepartidor(int pedidoId) async {
     try {
       final response = await http.put(
         Uri.parse('$baseUrl/pedidos/$pedidoId/estado'),
         headers: SesionActual.headersAuth,
-        body: json.encode({'estado': 'Listo para envío'}),
+        body: json.encode({'estado': 'Esperando repartidor'}),
       );
 
       if (response.statusCode == 200) {
@@ -125,8 +125,9 @@ class _ComercianteScreenState extends State<ComercianteScreen>
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Pedido #$pedidoId marcado como Listo para envío'),
-              backgroundColor: Colors.blue.shade700,
+              content: Text(
+                  'Pedido #$pedidoId listo • Ahora está Esperando repartidor'),
+              backgroundColor: Colors.amber.shade900,
             ),
           );
         }
@@ -453,6 +454,15 @@ class _ComercianteScreenState extends State<ComercianteScreen>
             (pedido['total'] as num?)?.toDouble() ?? 0.0;
         final List<dynamic> detalles = pedido['detalles'] ?? [];
 
+        Color badgeBg = Colors.green.shade100;
+        if (estado == 'Pendiente') {
+          badgeBg = Colors.orange.shade100;
+        } else if (estado == 'Esperando repartidor') {
+          badgeBg = Colors.amber.shade100;
+        } else if (estado == 'En camino') {
+          badgeBg = Colors.blue.shade100;
+        }
+
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
           shape:
@@ -478,9 +488,7 @@ class _ComercianteScreenState extends State<ComercianteScreen>
                         style: const TextStyle(
                             fontSize: 12, fontWeight: FontWeight.bold),
                       ),
-                      backgroundColor: estado == 'Pendiente'
-                          ? Colors.orange.shade100
-                          : Colors.green.shade100,
+                      backgroundColor: badgeBg,
                     ),
                   ],
                 ),
@@ -507,12 +515,12 @@ class _ComercianteScreenState extends State<ComercianteScreen>
                     if (estado == 'Pendiente')
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blue.shade700,
+                          backgroundColor: Colors.amber.shade800,
                           foregroundColor: Colors.white,
                         ),
-                        onPressed: () => marcarListoParaEnvio(id),
-                        icon: const Icon(Icons.check, size: 18),
-                        label: const Text('Listo para envío'),
+                        onPressed: () => marcarEsperandoRepartidor(id),
+                        icon: const Icon(Icons.two_wheeler, size: 18),
+                        label: const Text('Solicitar repartidor'),
                       ),
                   ],
                 ),

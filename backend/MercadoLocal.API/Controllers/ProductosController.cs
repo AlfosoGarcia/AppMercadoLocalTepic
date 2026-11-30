@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -7,9 +6,9 @@ using MercadoLocal.API.Models;
 
 namespace MercadoLocal.API.Controllers
 {
-    [Route("api/[controller]")]
     [ApiController]
-    [Authorize] // Exige token JWT válido por defecto (ISO/IEC 27001 A.5 / A.8)
+    [Route("api/[controller]")]
+    [Authorize]
     public class ProductosController : ControllerBase
     {
         private readonly ApplicationDbContext _context;
@@ -21,70 +20,51 @@ namespace MercadoLocal.API.Controllers
             _logger = logger;
         }
 
-        // GET: api/productos (público para consulta de catálogo)
-        [AllowAnonymous]
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<Producto>>> GetProductos([FromQuery] int? comercianteId)
+        public async Task<IActionResult> GetProductos([FromQuery] int? comercianteId)
         {
             var query = _context.Productos.AsQueryable();
-
             if (comercianteId.HasValue)
             {
                 query = query.Where(p => p.ComercianteId == comercianteId.Value);
             }
-
-            return await query.OrderByDescending(p => p.Id).ToListAsync();
+            return Ok(await query.ToListAsync());
         }
 
-        // POST: api/productos (solo rol Comerciante autenticado)
-        [Authorize(Roles = "Comerciante")]
         [HttpPost]
-        public async Task<ActionResult<Producto>> PostProducto([FromBody] Producto producto)
+        [Authorize(Roles = "Comerciante")]
+        public async Task<IActionResult> CrearProducto([FromBody] Producto producto)
         {
-            if (string.IsNullOrWhiteSpace(producto.Nombre) || producto.Precio <= 0)
-            {
-                return BadRequest("El nombre y un precio mayor a 0 son obligatorios.");
-            }
-
-            var userIdToken = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
-            producto.Nombre = producto.Nombre.Trim();
-            producto.Descripcion = producto.Descripcion?.Trim() ?? string.Empty;
-            producto.NombreTienda = string.IsNullOrWhiteSpace(producto.NombreTienda)
-                ? "Tienda Local"
-                : producto.NombreTienda.Trim();
+            if (string.IsNullOrWhiteSpace(producto.Nombre) || producto.Precio <= 0 || producto.Stock < 0)
+                return BadRequest("Datos de producto inválidos.");
 
             _context.Productos.Add(producto);
             await _context.SaveChangesAsync();
 
-            _logger.LogInformation(
-                "AUDITORÍA INVENTARIO: Comerciante TokenID={TokenId} publicó ProductoID={ProdId} ({Nombre}) en {Tienda}",
-                userIdToken, producto.Id, producto.Nombre, producto.NombreTienda);
+            _logger.LogInformation("AUDITORÍA SEGURIDAD: Comerciante ID={ComId} publicó producto '{Nombre}' (Stock: {Stock})",
+                producto.ComercianteId, producto.Nombre, producto.Stock);
 
-            return Ok(producto);
+            return CreatedAtAction(nameof(GetProductos), new { id = producto.Id }, producto);
         }
 
-        // PUT: api/productos/5 (solo rol Comerciante autenticado)
-        [Authorize(Roles = "Comerciante")]
         [HttpPut("{id}")]
-        public async Task<IActionResult> PutProducto(int id, [FromBody] Producto productoActualizado)
+        [Authorize(Roles = "Comerciante")]
+        public async Task<IActionResult> ActualizarProducto(int id, [FromBody] Producto actualizado)
         {
             var producto = await _context.Productos.FindAsync(id);
-            if (producto == null)
-            {
-                return NotFound("Producto no encontrado.");
-            }
+            if (producto == null) return NotFound();
 
-            producto.Nombre = productoActualizado.Nombre.Trim();
-            producto.Descripcion = productoActualizado.Descripcion?.Trim() ?? string.Empty;
-            producto.Precio = productoActualizado.Precio;
-            producto.Stock = productoActualizado.Stock;
+            if (actualizado.Precio <= 0 || actualizado.Stock < 0)
+                return BadRequest("Precio o stock inválido.");
+
+            producto.Nombre = actualizado.Nombre;
+            producto.Descripcion = actualizado.Descripcion;
+            producto.Precio = actualizado.Precio;
+            producto.Stock = actualizado.Stock;
 
             await _context.SaveChangesAsync();
-
-            _logger.LogInformation(
-                "AUDITORÍA INVENTARIO: ProductoID={ProdId} actualizado (Precio={Precio}, Stock={Stock})",
-                producto.Id, producto.Precio, producto.Stock);
+            _logger.LogInformation("AUDITORÍA SEGURIDAD: Producto ID={ProdId} actualizado por Comerciante ID={ComId}",
+                id, producto.ComercianteId);
 
             return Ok(producto);
         }

@@ -6,12 +6,12 @@ Plataforma digital de comercio local y logística de última milla diseñada par
 
 ## 👥 Integrantes del Equipo
 
-| Nombre Completo | Rol en el Proyecto | 
+| Nombre Completo | Rol en el Proyecto 
 | :--- | :--- | :--- |
-| **Roberto Alfonso Ambriz Garcia** | Arquitectura Backend & Seguridad (.NET / PostgreSQL) | 
-| **Castañeda Maciel Mia Valentina** | Desarrollo Frontend & UI/UX (Flutter) | 
-| **Rios Villegas Christian Gabriel** | Base de Datos, Pruebas & Control de Calidad | 
-| **Sergio Alejandro Vironche Alvarez** | Documentación, Requerimientos & Experiencia Interactiva | 
+| **Roberto Alfonso Ambriz Garcia** | Arquitectura Backend & Seguridad (.NET / PostgreSQL) 
+| **Castañeda Maciel Mia Valentina** | Desarrollo Frontend & UI/UX (Flutter)  
+| **Rios Villegas Christian Gabriel** | Base de Datos, Pruebas & Control de Calidad 
+| **Sergio Alejandro Vironche Alvarez** | Documentación, Requerimientos & Experiencia Interactiva 
 
 ---
 

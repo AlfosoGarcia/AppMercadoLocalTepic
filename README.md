@@ -8,10 +8,10 @@ Plataforma digital de comercio local y logística de última milla diseñada par
 
 | Nombre Completo | Rol en el Proyecto | Matrícula / Control |
 | :--- | :--- | :--- |
-| **[Nombre del Integrante 1]** | Arquitectura Backend & Seguridad (.NET / PostgreSQL) | `[Matrícula]` |
-| **[Nombre del Integrante 2]** | Desarrollo Frontend & UI/UX (Flutter) | `[Matrícula]` |
-| **[Nombre del Integrante 3]** | Base de Datos, Pruebas & Control de Calidad | `[Matrícula]` |
-| **[Nombre del Integrante 4]** | Documentación, Requerimientos & Experiencia Interactiva | `[Matrícula]` |
+| **Roberto Alfonso Ambriz Garcia** | Arquitectura Backend & Seguridad (.NET / PostgreSQL) | `[Matrícula]` |
+| **Castañeda Maciel Mia Valentina ** | Desarrollo Frontend & UI/UX (Flutter) | `[Matrícula]` |
+| **Rios Villegas Christian Gabriel** | Base de Datos, Pruebas & Control de Calidad | `[Matrícula]` |
+| **Sergio Alejandro Vironche Alvarez** | Documentación, Requerimientos & Experiencia Interactiva | `[Matrícula]` |
 
 ---
 
